@@ -165,23 +165,34 @@ function zonedToUtc(y, mo, d, h, mi, tz) {
 
 /* data-xxx="..." من عنصر البرنامج (الصفحة بتكتب كل بيانات البرنامج كـ attributes) */
 function dataAttrs(tag) {
-  const o = {}; const re = /data-([A-Za-z_]+)="([^"]*)"/g; let m;
-  while ((m = re.exec(tag))) o[m[1]] = decodeHtml(m[2]);
+  const o = {}; const re = /data-([A-Za-z_]+)=(?:"([^"]*)"|'([^']*)')/g; let m;
+  while ((m = re.exec(tag))) o[m[1]] = decodeHtml(m[2] !== undefined ? m[2] : m[3]);
   return o;
 }
 
-/* بيرجّع المواعيد + المنطقة الزمنية المعروضة بيها الصفحة (لو مش لاقيها نفترض القاهرة) */
+/* بيرجّع المواعيد + المنطقة الزمنية المعروضة بيها الصفحة.
+   لو مقدرناش نعرف المنطقة من الصفحة: بنستخدم ART_MOVIES_TZ لو متحدد، وإلا بنفترض القاهرة ونطلّع تحذير واضح. */
 function parseMoviesPage(html) {
-  const sel = /<select id="timezone_selector"[\s\S]*?<\/select>/.exec(html);
-  const tzm = sel && /<option value="([^"]+)"[^>]*\bselected\b/.exec(sel[0]);
+  const sel = /<select[^>]*id=["']timezone_selector["'][\s\S]*?<\/select>/.exec(html);
+  let tz = null;
+  if (sel) {
+    const opt = /<option\b[^>]*\bselected\b[^>]*>/.exec(sel[0]);
+    const v = opt && /value=["']([^"']+)["']/.exec(opt[0]);
+    if (v) tz = v[1];
+  }
+  const tzKnown = !!tz;
+  if (!tz) tz = process.env.ART_MOVIES_TZ || MOVIES.tz;
   const rows = [];
-  for (const tag of (html.match(/<div id="itemheader\d+"[^>]*>/g) || [])) {
+  /* أي <div> id بتاعه itemheaderNNN — بغض النظر عن ترتيب الـ attributes، ومع قيم فيها ">" */
+  const tagRe = /<div\b(?:"[^"]*"|'[^']*'|[^'">])*\bid=["']itemheader\d+["'](?:"[^"]*"|'[^']*'|[^'">])*>/g;
+  const tags = html.match(tagRe) || [];
+  for (const tag of tags) {
     const a = dataAttrs(tag);
-    const st = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})/.exec(a.st || '');
+    const st = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(a.st || a.starttime || '');
     const title = (a.episodeTitle || a.showName || '').replace(/\s+/g, ' ').trim();
     if (st && title) rows.push({ y: +st[1], mo: +st[2], d: +st[3], h: +st[4], m: +st[5], dur: +a.duration || 30, title });
   }
-  return { tz: tzm ? tzm[1] : MOVIES.tz, rows };
+  return { tz, tzKnown, rows, tags: tags.length };
 }
 
 async function getText(url, headers) {
@@ -218,7 +229,7 @@ async function fetchMovies(data) {
     lastStored = Math.max(lastStored, Date.UTC(y, mo - 1, d) + Math.max(...arr.map(x => x[0])) * 60000);
   }
   const daysLeft = (lastStored - Date.now()) / 86400e3;
-  if (daysLeft >= MOVIES.minDaysAhead) {
+  if (process.env.ART_MOVIES_SKIP === '1' && daysLeft >= MOVIES.minDaysAhead) {
     console.log(`ART Movies: المخزّن بيغطي ${daysLeft.toFixed(1)} يوم قدام (الحد ${MOVIES.minDaysAhead}) — مفيش سحب جديد.`);
     return null;
   }
@@ -232,11 +243,13 @@ async function fetchMovies(data) {
     dates.push(d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate()));
   }
 
-  const list = []; const seen = new Set(); let pagesOk = 0, lastErr = '';
+  const list = []; const seen = new Set(); let pagesOk = 0, lastErr = '', tzWarned = false;
   for (const d of dates) {
     try {
       const html = await withRetry(() => getText(MOVIES.url + '/' + d, headers));
-      const { tz, rows } = parseMoviesPage(html);
+      const { tz, tzKnown, rows, tags } = parseMoviesPage(html);
+      if (!tzKnown && !tzWarned) { tzWarned = true; console.warn('⚠ مقدرتش أعرف المنطقة الزمنية من صفحة tvpassport — افترضت ' + tz + '. لو المواعيد غلط، حدد ART_MOVIES_TZ.'); }
+      if (tags !== rows.length) console.warn(`  ${d}: لقيت ${tags} عنصر لكن ${rows.length} بس اتقرا بنجاح`);
       for (const r of rows) {
         const t = zonedToUtc(r.y, r.mo, r.d, r.h, r.m, tz);
         if (!seen.has(t)) { seen.add(t); list.push({ t, end: t + r.dur * 60000, title: arabize(r.title) }); }   // برنامج واحد لكل لحظة بداية
@@ -322,7 +335,7 @@ async function run() {
       try {
         let items = await withRetry(async () => parseDay(await ask(text)));
         if (!items.length) items = await withRetry(async () => parseDay(await ask(' ' + text)));   // نفس طريقة الصفحة (مسافة قبل التاريخ)
-        (data.days[key] = data.days[key] || {})[ch.num] = items;
+        if (items.length || !((data.days[key] || {})[ch.num] || []).length) (data.days[key] = data.days[key] || {})[ch.num] = items;   // مبنمسحش بيانات قديمة برد فاضي
         ok++; if (items.length) withPrograms++;
       } catch (e) {
         fail++;
@@ -333,7 +346,7 @@ async function run() {
   }
 
   // 2.5) ART Movies من مصدر تاني (لو فشل، باقي القنوات مش بتتأثر)
-  try { const n = await fetchMovies(data); if (n === null) { /* متخطّي: المخزّن كفاية */ } else if (n) { ok += n; withPrograms += n; } else fail++; }
+  try { const n = await fetchMovies(data); if (n) { ok += n; withPrograms += n; } else if (n !== null) fail++; }
   catch (e) {
     fail++; console.warn('تعذّر ART Movies:', e.message, '(بنسيب بياناتها القديمة)');
     if (process.env.GITHUB_ACTIONS) console.log('::warning title=ART Movies EPG failed::' + e.message);   // يظهر باللون الأصفر في صفحة الـ Action
@@ -354,5 +367,5 @@ async function run() {
   return { ok, fail };
 }
 
-module.exports = { run, arabize };
+module.exports = { run, arabize, parseMoviesPage, zonedToUtc };
 if (require.main === module) run().catch(e => { console.error('فشل التحديث:', e.message); process.exit(1); });
