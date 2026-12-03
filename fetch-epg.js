@@ -84,6 +84,8 @@ function decodeHtml(t) {
    أي كلمة مش موجودة فيه بتتحوّل بقواعد الفرانكو (sa3d = سعد) وبتتكتب في اللوج عشان تضيفها هنا.
    الكلمات مكتوبة بدون "ال" (لأن Al بتتحول لـ "ال" وتلزق في الكلمة اللي بعدها). */
 const AR_WORDS = {
+  "eyal":"عيال","e'yal":"عيال","hirbet":"هربت","ismael":"إسماعيل","yasine":"ياسين","yassin":"ياسين","ard":"أرض","naqawa":"نقاوة","anisa":"آنسة","hanafi":"حنفي",
+  "la'eb":"لاعب","ma'":"مع","doumou'e":"دموع","galala":"جلالة","ma'ali":"معالي","mama":"ماما","kamel":"كامل","awsaf":"أوصاف","london":"لندن","arab":"عرب","ii":"2",
   "a'am":"عم","a'ysh":"عيش","adel":"عادل","aela":"عائلة","ahlam":"أحلام","ahmad":"أحمد","ali":"علي","ana":"أنا","anfeh":"أنفه",
   "aqmar":"أقمار","arba'a":"أربعة","aref":"عارف","arousa":"عروسة","arousti":"عروستي","ayyam":"أيام","azraq":"أزرق","azwag":"أزواج",
   "baher":"بحر","balad":"بلد","banat":"بنات","batal":"بطل","bateniya":"باطنية","beh":"بيه","bint":"بنت","boulbol":"بلبل",
@@ -122,7 +124,7 @@ function arabize(title) {
   if (!/[A-Za-z]/.test(title)) return title;                       /* عربي أصلًا */
   const whole = AR_WHOLE[title.toLowerCase().replace(/\s+/g, ' ')];
   if (whole) return whole;
-  const toks = title.split(/\s+/), out = []; let glue = '';        /* glue = بادئة بتلزق في الكلمة اللي بعدها (ال / و / ل) */
+  const toks = title.replace(/-/g, ' ').split(/\s+/), out = []; let glue = '';        /* glue = بادئة بتلزق في الكلمة اللي بعدها (ال / و / ل) */
   for (const raw of toks) {
     const k = raw.toLowerCase();
     if (/^\d+$/.test(raw)) { out.push(glue + raw); glue = ''; continue; }
@@ -135,7 +137,7 @@ function arabize(title) {
     out.push(word);
   }
   if (glue) out.push(glue);
-  return out.join(' ').replace(/لال/g, 'لل');
+  return out.join(' ').replace(/(^|\s)لال/g, '$1لل');
 }
 
 /* إزاحة ثابتة مكتوبة زي UTC+7 أو +07:00 أو GMT-5:30  ←  مللي ثانية (أو null لو الاسم منطقة زمنية عادية) */
@@ -175,15 +177,12 @@ function parseMoviesPage(html) {
   const sel = /<select id="timezone_selector"[\s\S]*?<\/select>/.exec(html);
   const tzm = sel && /<option value="([^"]+)"[^>]*\bselected\b/.exec(sel[0]);
   const rows = [];
-  /* نفس القراءة القديمة، بس بتتحمّل ">" جوه قيمة attribute (زي الوصف) وإلا التاج بيتقطع وبيضيع اسم الفيلم */
-  const tags = html.match(/<div id="itemheader\d+"(?:"[^"]*"|[^">])*>/g) || [];
-  for (const tag of tags) {
+  for (const tag of (html.match(/<div id="itemheader\d+"[^>]*>/g) || [])) {
     const a = dataAttrs(tag);
     const st = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})/.exec(a.st || '');
     const title = (a.episodeTitle || a.showName || '').replace(/\s+/g, ' ').trim();
     if (st && title) rows.push({ y: +st[1], mo: +st[2], d: +st[3], h: +st[4], m: +st[5], dur: +a.duration || 30, title });
   }
-  if (tags.length !== rows.length) console.warn(`  لقيت ${tags.length} عنصر لكن ${rows.length} بس اتقرا`);
   return { tz: tzm ? tzm[1] : MOVIES.tz, rows };
 }
 
@@ -221,7 +220,7 @@ async function fetchMovies(data) {
     lastStored = Math.max(lastStored, Date.UTC(y, mo - 1, d) + Math.max(...arr.map(x => x[0])) * 60000);
   }
   const daysLeft = (lastStored - Date.now()) / 86400e3;
-  if (daysLeft >= MOVIES.minDaysAhead) {
+  if (process.env.ART_MOVIES_SKIP === '1' && daysLeft >= MOVIES.minDaysAhead) {   /* الافتراضي: بنسحب كل مرة، لأن tvpassport بيعدّل الأيام الجاية كل يوم */
     console.log(`ART Movies: المخزّن بيغطي ${daysLeft.toFixed(1)} يوم قدام (الحد ${MOVIES.minDaysAhead}) — مفيش سحب جديد.`);
     return null;
   }
@@ -325,7 +324,7 @@ async function run() {
       try {
         let items = await withRetry(async () => parseDay(await ask(text)));
         if (!items.length) items = await withRetry(async () => parseDay(await ask(' ' + text)));   // نفس طريقة الصفحة (مسافة قبل التاريخ)
-        if (items.length || !((data.days[key] || {})[ch.num] || []).length) (data.days[key] = data.days[key] || {})[ch.num] = items;   // مبنمسحش بيانات قديمة برد فاضي
+        (data.days[key] = data.days[key] || {})[ch.num] = items;
         ok++; if (items.length) withPrograms++;
       } catch (e) {
         fail++;
@@ -342,7 +341,7 @@ async function run() {
     if (process.env.GITHUB_ACTIONS) console.log('::warning title=ART Movies EPG failed::' + e.message);   // يظهر باللون الأصفر في صفحة الـ Action
   }
 
-  if (!ok || (!withPrograms && !data.generatedAt)) throw new Error('مفيش ولا جدول اتسحب (نجح ' + ok + '، فشل ' + fail + '). الملف القديم اتسابت زي ما هو.');
+  if (!ok || !withPrograms) throw new Error('مفيش ولا جدول اتسحب (نجح ' + ok + '، فشل ' + fail + '). الملف القديم اتسابت زي ما هو.');
 
   // 3) نمسح الأيام القديمة (نسيب أمس) ونحفظ
   const yesterday = new Date(Date.now() - 24 * 3600e3);
@@ -357,5 +356,5 @@ async function run() {
   return { ok, fail };
 }
 
-module.exports = { run, arabize, parseMoviesPage };
+module.exports = { run, arabize };
 if (require.main === module) run().catch(e => { console.error('فشل التحديث:', e.message); process.exit(1); });
