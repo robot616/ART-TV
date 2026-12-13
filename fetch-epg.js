@@ -1,5 +1,5 @@
 /*
-  fetch-epg.js  —  يسحب جدول قنوات ART من الموقع الرسمي (+ ART Movies من tvpassport.com) ويحفظه في epg-data.js
+  fetch-epg.js  —  يسحب جدول قنوات ART من الموقع الرسمي (+ ART Movies من tvpassport.com، بأسماء الأفلام زي ما هي في الموقع من غير ترجمة) ويحفظه في epg-data.js
   التشغيل:  node fetch-epg.js        (يحتاج Node.js 18 أو أحدث، بدون أي مكتبات)
   حطه في نفس مجلد art-tv.html (أو اكتب مسار مجلد الصفحة بعد اسمه)، وشغّله مرة كل 24 ساعة (أو من التطبيق: require('./fetch-epg').run()).
   لو الموقع فشل أو غيّر شكله، البيانات القديمة في الملف بتفضل زي ما هي.
@@ -78,67 +78,6 @@ function decodeHtml(t) {
           .replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 }
 
-
-/* ============ تحويل أسماء الأفلام من إنجليزي/فرانكو إلى عربي ============ */
-/* الموقع بيكتب الأسماء العربية بحروف إنجليزية (Al Deazel = الديزل). القاموس ده بيرجّعها عربي صح.
-   أي كلمة مش موجودة فيه بتتحوّل بقواعد الفرانكو (sa3d = سعد) وبتتكتب في اللوج عشان تضيفها هنا.
-   الكلمات مكتوبة بدون "ال" (لأن Al بتتحول لـ "ال" وتلزق في الكلمة اللي بعدها). */
-const AR_WORDS = {
-  "eyal":"عيال","e'yal":"عيال","hirbet":"هربت","ismael":"إسماعيل","yasine":"ياسين","yassin":"ياسين","ard":"أرض","naqawa":"نقاوة","anisa":"آنسة","hanafi":"حنفي",
-  "la'eb":"لاعب","ma'":"مع","doumou'e":"دموع","galala":"جلالة","ma'ali":"معالي","mama":"ماما","kamel":"كامل","awsaf":"أوصاف","london":"لندن","arab":"عرب","ii":"2",
-  "a'am":"عم","a'ysh":"عيش","adel":"عادل","aela":"عائلة","ahlam":"أحلام","ahmad":"أحمد","ali":"علي","ana":"أنا","anfeh":"أنفه",
-  "aqmar":"أقمار","arba'a":"أربعة","aref":"عارف","arousa":"عروسة","arousti":"عروستي","ayyam":"أيام","azraq":"أزرق","azwag":"أزواج",
-  "baher":"بحر","balad":"بلد","banat":"بنات","batal":"بطل","bateniya":"باطنية","beh":"بيه","bint":"بنت","boulbol":"بلبل",
-  "deazel":"ديزل","e'bada":"عبادة","e'esh":"عيش","eish":"عيش","ersan":"عرسان","fadiha":"فضيحة","farah":"فرح","fatina":"فاتنة",
-  "fi":"في","ga'altani":"جعلتني","ghani":"غني","gharamiyya":"غرامية","goz":"جوز","had":"حد","haha":"هاها","haqan":"حقاً",
-  "hareb":"هارب","hatta":"حتى","hawa":"هوا","hawak":"هواك","haya":"حياة","helou":"حلو","herman":"حرمان","hob":"حب","hobak":"حبك",
-  "ikhtiyar":"اختيار","imam":"إمام","inaha":"إنها","karmouz":"كرموز","khadema":"خادمة","khaliya":"خلية","khiyana":"خيانة",
-  "kountou":"كنت","lamine":"لمين","law":"لو","layali":"ليالي","lezza":"لذة","louqmat":"لقمة","ma":"ما","ma'ahom":"معاهم",
-  "mahatet":"محطة","mandil":"منديل","maqam":"مقام","mazhar":"مظهر","min":"من","mougriman":"مجرماً","mouhtaline":"محتالين",
-  "mouhtarama":"محترمة","mountaha":"منتهى","mourgan":"مرجان","moush":"مش","nar":"نار","nas":"ناس","nashal":"نشل","omar":"عمر",
-  "ouns":"أنس","qartaba":"قرطبة","rabi'e":"ربيع","raghma":"رغم","rehla":"رحلة","resalat":"رسالة","saheb":"صاحب","salam":"سلام",
-  "salma":"سلمى","saye'e":"صايع","shanab":"شنب","share'e":"شارع","sharq":"شرق","shayatine":"شياطين","shelat":"شلة",
-  "tahdeed":"تهديد","tahta":"تحت","talaga":"ثلاجة","toufaha":"تفاحة","tqoulsh":"تقولش","waraq":"ورق","welad":"ولاد","west":"وسط",
-  "ya":"يا","zalamouni":"ظلموني","zamalek":"زمالك","zawat":"ذوات","zay":"زي","zouhour":"زهور"
-};
-const AR_WHOLE = { "fill in": "فاصل" };   /* عناوين كاملة ليها ترجمة خاصة */
-
-/* قواعد الفرانكو للكلمات الغريبة. الأرقام جوه الكلمة: 3=ع 7=ح 5=خ 2=ء 9=ص 6=ط 8=غ */
-const FR_DIGRAPHS = [['kh','خ'],['sh','ش'],['gh','غ'],['th','ث'],['dh','ذ'],['ch','ش'],['ou','و'],['oo','و'],['ee','ي'],['ei','ي'],['ai','ي'],['aa','ا'],['ie','ي']];
-const FR_CHARS = { b:'ب',t:'ت',g:'ج',j:'ج',h:'ه',d:'د',r:'ر',z:'ز',s:'س',f:'ف',q:'ق',k:'ك',c:'ك',l:'ل',m:'م',n:'ن',w:'و',y:'ي',p:'ب',v:'ف',x:'كس',
-                    "'":'ع','3':'ع','7':'ح','5':'خ','2':'ء','9':'ص','6':'ط','8':'غ','4':'ش' };
-function franco(w) {
-  const x = w.toLowerCase(); let out = '';
-  for (let i = 0; i < x.length; i++) {
-    const dg = FR_DIGRAPHS.find(([k]) => x.startsWith(k, i));
-    if (dg) { out += dg[1]; i += dg[0].length - 1; continue; }
-    const c = x[i];
-    if ('aeiou'.includes(c)) { if (i === 0) out += 'ا'; else if (i === x.length - 1 && (c === 'a' || c === 'o')) out += (c === 'a' && x.endsWith('iya') ? '' : 'ا'); continue; }   /* الحركات القصيرة بتتحذف */
-    out += FR_CHARS[c] !== undefined ? FR_CHARS[c] : c;
-  }
-  return out.replace(/ياا$/, 'ية');
-}
-const unknownWords = new Set();
-function arabize(title) {
-  title = String(title || '').trim();
-  if (!/[A-Za-z]/.test(title)) return title;                       /* عربي أصلًا */
-  const whole = AR_WHOLE[title.toLowerCase().replace(/\s+/g, ' ')];
-  if (whole) return whole;
-  const toks = title.replace(/-/g, ' ').split(/\s+/), out = []; let glue = '';        /* glue = بادئة بتلزق في الكلمة اللي بعدها (ال / و / ل) */
-  for (const raw of toks) {
-    const k = raw.toLowerCase();
-    if (/^\d+$/.test(raw)) { out.push(glue + raw); glue = ''; continue; }
-    if (k === 'al' || k === 'el') { glue += 'ال'; continue; }
-    if (k === 'w' || k === 'wa') { glue += 'و'; continue; }
-    if (k === 'li') { glue += 'ل'; continue; }
-    let ar = AR_WORDS[k];
-    if (ar === undefined) { unknownWords.add(raw); ar = franco(raw); }
-    let word = glue + ar; glue = '';
-    out.push(word);
-  }
-  if (glue) out.push(glue);
-  return out.join(' ').replace(/(^|\s)لال/g, '$1لل');
-}
 
 /* إزاحة ثابتة مكتوبة زي UTC+7 أو +07:00 أو GMT-5:30  ←  مللي ثانية (أو null لو الاسم منطقة زمنية عادية) */
 function parseFixedOffset(tz) {
@@ -241,7 +180,7 @@ async function fetchMovies(data) {
       const { tz, rows } = parseMoviesPage(html);
       for (const r of rows) {
         const t = zonedToUtc(r.y, r.mo, r.d, r.h, r.m, tz);
-        if (!seen.has(t)) { seen.add(t); list.push({ t, end: t + r.dur * 60000, title: arabize(r.title) }); }   // برنامج واحد لكل لحظة بداية
+        if (!seen.has(t)) { seen.add(t); list.push({ t, end: t + r.dur * 60000, title: r.title }); }   // برنامج واحد لكل لحظة بداية
       }
       console.log(`ART Movies ${d}: ${rows.length} برنامج (توقيت الصفحة ${tz})` + (rows.length ? '' : ' — الصفحة اتحملت بس مفيهاش برامج: ' + html.replace(/\s+/g, ' ').slice(0, 120)));
       if (rows.length) pagesOk++;
@@ -256,6 +195,9 @@ async function fetchMovies(data) {
   if (ni < 0) ni = list.length;
   console.log('ART Movies (توقيت القاهرة) حوالين الوقت الحالي:');
   for (const p of list.slice(Math.max(0, ni - 1), ni + 2)) console.log('   ' + cairoFmt.format(new Date(p.t)) + '  ' + p.title);
+
+  /* السحب نجح: نمسح أي بيانات قديمة للقناة (كانت مترجمة) ونكتب الأسماء الأصلية بدالها */
+  for (const k of Object.keys(data.days)) if (data.days[k]) delete data.days[k][MOVIES.id];
 
   const byDay = {};
   for (const p of list) {
@@ -275,7 +217,6 @@ async function fetchMovies(data) {
     (data.days[key] = data.days[key] || {})[MOVIES.id] = [...merged.values()].sort((p, q) => p[0] - q[0]);
     written++;
   }
-  if (unknownWords.size) console.warn('كلمات مش في القاموس:', [...unknownWords].join(', '));
   console.log(`ART Movies: ${list.length} برنامج من ${pagesOk} صفحة، ${written} يوم اتحفظ`);
   return written;
 }
@@ -356,5 +297,5 @@ async function run() {
   return { ok, fail };
 }
 
-module.exports = { run, arabize };
+module.exports = { run };
 if (require.main === module) run().catch(e => { console.error('فشل التحديث:', e.message); process.exit(1); });
