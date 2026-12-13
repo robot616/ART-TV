@@ -196,9 +196,6 @@ async function fetchMovies(data) {
   console.log('ART Movies (توقيت القاهرة) حوالين الوقت الحالي:');
   for (const p of list.slice(Math.max(0, ni - 1), ni + 2)) console.log('   ' + cairoFmt.format(new Date(p.t)) + '  ' + p.title);
 
-  /* السحب نجح: نمسح أي بيانات قديمة للقناة (كانت مترجمة) ونكتب الأسماء الأصلية بدالها */
-  for (const k of Object.keys(data.days)) if (data.days[k]) delete data.days[k][MOVIES.id];
-
   const byDay = {};
   for (const p of list) {
     const dt = new Date(p.t), key = dt.toISOString().slice(0, 10);
